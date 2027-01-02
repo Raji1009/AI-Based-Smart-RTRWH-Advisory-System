@@ -188,7 +188,28 @@ Notes:
 It is already listed in `.gitignore`. Only `.env.example` (no real values)
 belongs in the repo.
 
-## 7. Deploy on Render (free tier)
+## 7. Deploy on Vercel (free tier)
+
+On Vercel the React client is served as static files and the Express API
+runs as one serverless function (`api/index.js` exports the Express app;
+`vercel.json` rewrites `/api/*` to it and bundles the dataset CSV).
+
+1. Push this folder to GitHub.
+2. Create a free account at <https://vercel.com> (sign in with GitHub).
+3. **Add New → Project**, import your repository.
+4. Set **Root Directory** to `rtrwh-mern-app`. Vercel reads `vercel.json`
+   for the install/build commands and output folder — no other settings
+   are needed.
+5. Optional: in **Environment Variables**, add `MONGODB_URI` (Atlas
+   connection string) if you want saved history, and allow `0.0.0.0/0` in
+   Atlas **Network Access**.
+6. Deploy. Your app gets a public URL like
+   `https://rtrwh-mern-app.vercel.app`.
+
+The first calculation on a cold serverless instance trains the ML models
+and takes a few seconds; after that it is fast.
+
+## 7b. Deploy on Render (free tier, alternative)
 
 This app deploys as **one** Node web service: Express serves both the API
 and the built React client, so there is no separate frontend hosting.
