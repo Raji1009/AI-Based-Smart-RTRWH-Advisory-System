@@ -30,7 +30,7 @@ MySQL instead of MongoDB. (The folder keeps its old name
 
 | Technology | Its job in THIS app |
 |---|---|
-| **MySQL** | Relational database. Saves every calculation in a `calculations` table so you can see history and run SQL queries on it. Optional — the app works without it. |
+| **MySQL** | Relational database. Stores user accounts (`users`), login sessions (`sessions`) and every calculation (`calculations`, tagged with `user_id`) so each user sees only their own history and you can run SQL queries on it. |
 | **Express** | Backend web framework. Receives requests from React, runs the simulator + ML model, returns JSON. |
 | **React** | Frontend. The form, result cards, monthly table and history you see in the browser. |
 | **Node.js** | Runs JavaScript on the server (Express, simulator, ML training all run in Node). The `mysql2` package talks to MySQL. |
@@ -58,7 +58,30 @@ monthly table + bars, ML-vs-simulator, history list
 ```
 
 Other API routes: `GET /api/health`, `GET /api/model-info` (honest ML
-metrics), `GET /api/history` (recent saved calculations).
+metrics), `GET /api/history` (your saved calculations), and the auth routes
+below. `/api/predict` and `/api/history` require login.
+
+### Login — how it works
+
+1. **Register** (`POST /api/auth/register`): name, email and password.
+   The password is hashed with Node's built-in **scrypt** (random salt per
+   user) and stored as `scrypt$<salt>$<hash>` in `users.password_hash` —
+   the plain password is never stored anywhere.
+2. **Login** (`POST /api/auth/login`): the server re-hashes what you typed
+   and compares safely. Wrong email or password both get the same generic
+   "Invalid email or password" reply.
+3. On register/login the server creates a random **session token**, stores
+   only its SHA-256 hash in the `sessions` table (7-day expiry), and sends
+   the token to your browser as an **httpOnly cookie** — page JavaScript
+   cannot read it. No JWT secret environment variable is needed.
+4. `GET /api/auth/me` tells React who is logged in; **Logout**
+   (`POST /api/auth/logout`) deletes the session row and clears the cookie.
+5. Every calculation is saved with your `user_id`, and history is
+   `WHERE user_id = ?` — so each user sees only their own calculations.
+
+Accounts and sessions live in MySQL, so login needs `MYSQL_URL` set.
+Without a database the pages and public API still serve, but
+register/login answer `503` explaining that a database is required.
 
 ## 3. Folder tour (file by file)
 
@@ -72,7 +95,7 @@ rtrwh-mern-app/
 │   ├── vite.config.js    Dev server + /api proxy to Express on port 5000
 │   └── src/
 │       ├── main.jsx      Entry point: renders <App />
-│       ├── App.jsx       Main page: form state, result state, layout
+│       ├── App.jsx       Main page: login gate, form/result state, layout
 │       ├── api.js        All fetch() calls to the backend, in one place
 │       ├── styles.css    Plain CSS (no UI library)
 │       └── components/
@@ -80,7 +103,8 @@ rtrwh-mern-app/
 │           ├── ResultCards.jsx   Harvest/tank/coverage/overflow + pit reasons
 │           ├── MonthlyTable.jsx  Month-by-month table with CSS bars
 │           ├── MlComparison.jsx  ML estimate vs simulator + metrics note
-│           └── HistoryList.jsx   Saved calculations from MySQL
+│           ├── AuthPage.jsx      Login / register form
+│           └── HistoryList.jsx   Your saved calculations from MySQL
 └── server/               ── Express backend ──
     ├── data/
     │   └── rtrwh_synthetic_dataset.csv   3,000 synthetic scenarios (ML training)
@@ -90,12 +114,15 @@ rtrwh-mern-app/
     │   ├── validation.js   Input checking with per-field error messages
     │   ├── randomForest.js Random Forest implementation (100 trees, seeded)
     │   ├── mlModel.js      Trains forests on the dataset, honest holdout metrics
-    │   ├── db.js           Optional MySQL pool (only if MYSQL_URL set)
+    │   ├── db.js           MySQL pool + table creation/migration (if MYSQL_URL set)
+    │   ├── auth.js         scrypt password hashing, session tokens, cookies
+    │   ├── authRepository.js        users + sessions INSERT/SELECT
     │   └── calculationsRepository.js   INSERT/SELECT for saved calculations
     ├── sql/
-    │   └── schema.sql      The calculations table definition (learn SQL here)
+    │   └── schema.sql      users / sessions / calculations tables (learn SQL here)
     └── tests/
-        └── simulator.test.js   Unit tests (Coimbatore exact values, TC-SIM-04, pit rules)
+        ├── simulator.test.js   Simulator tests (Coimbatore exact, TC-SIM-04, pit rules)
+        └── auth.test.js        Hash/verify, token, cookie, validation tests
 ```
 
 Start reading with `server/src/simulator.js` (the science), then
@@ -131,7 +158,7 @@ Node.js from <https://nodejs.org>, then close and reopen the terminal.)
 ### Other commands
 
 ```bash
-npm test           # simulator unit tests (4 tests)
+npm test           # unit tests (simulator + auth)
 npm run build      # build the React client into client/dist
 npm start          # production mode: Express serves API + built client on PORT (default 5000)
 ```
@@ -141,11 +168,15 @@ Notes:
 - The **first calculation takes a few seconds** because the Random Forest
   models train on first use (from the CSV dataset) and are then cached in
   memory. The server also warms them up at startup.
-- MySQL is **not required** to run locally. Without it, everything works
-  except history saving, and the History section explains that.
+- Login needs MySQL (accounts/sessions/history are stored there), so set
+  `MYSQL_URL` in `.env` — see section 6. Without it the pages load, but
+  register/login explain that a database is required.
 
 ## 5. How to use the application
 
+0. **Register** with your name, email and a password (8+ characters), or
+   log in if you already have an account. Your saved calculations are
+   private to your account. Use **Logout** in the header when done.
 1. The form is pre-filled with the Coimbatore example. Press **Calculate**
    and check you get 68,952 L harvest / 5,500 L tank / 70.18% coverage.
 2. Change the values to your own house:
@@ -174,18 +205,20 @@ Notes:
 4. Try this experiment: set occupants to 1, then to 8, and watch the tank
    size and coverage change. Then set soil to Clay and see the pit fail.
 
-## 6. Connect MySQL (optional, for history)
+## 6. Connect MySQL (required for login + history)
 
-History saving needs a MySQL database and one environment variable,
-`MYSQL_URL`, in this format:
+Accounts, sessions and history saving need a MySQL database and one
+environment variable, `MYSQL_URL`, in this format:
 
 ```text
 mysql://username:password@host:3306/database_name
 ```
 
-When the server connects it automatically runs
-`CREATE TABLE IF NOT EXISTS calculations (...)` (see `server/sql/schema.sql`),
-so an empty database is enough — you never create the table by hand.
+When the server connects it automatically creates the `users`, `sessions`
+and `calculations` tables (see `server/sql/schema.sql`), so an empty
+database is enough — you never create tables by hand. If your database
+predates login, it also adds `calculations.user_id` automatically; older
+rows keep `user_id = NULL` and belong to nobody.
 
 ⚠️ **Never commit `.env` to GitHub and never share your connection string
 in chat** — it contains your database password. It is already listed in
@@ -212,8 +245,8 @@ Then, in **Vercel → your project → Settings → Environment Variables**, add
 
 Redeploy (Deployments → ⋯ → Redeploy). Open
 `https://<your-app>.vercel.app/api/health` — it should say
-`"database_connected": true`. Press Calculate and the result will appear
-in Saved calculations.
+`"database_connected": true`. Register, press Calculate, and the result
+will appear in Your saved calculations.
 
 ### Option B — MySQL on your own laptop (for learning)
 
@@ -234,13 +267,17 @@ MYSQL_URL=mysql://rtrwh_user:choose_a_password@localhost:3306/rtrwh
 ```
 
 4. Restart the server (`npm run dev`). You should see
-   "Connected to MySQL." Calculations now save and appear in History.
+   "Connected to MySQL." You can now register/log in, and calculations
+   save to your account's history.
 
 ### The schema — and SQL you can practise
 
-One row per calculation. Important fields are real columns; the full
-inputs/simulator/ML objects are also stored as JSON columns. Full DDL:
-`server/sql/schema.sql`. Try these in MySQL Workbench or the CLI:
+Three tables: `users` (accounts, scrypt password hashes), `sessions`
+(login sessions, hashed tokens) and `calculations` (one row per
+calculation, tagged with `user_id`). Important calculation fields are real
+columns; the full inputs/simulator/ML objects are also stored as JSON
+columns. Full DDL: `server/sql/schema.sql`. Try these in MySQL Workbench
+or the CLI:
 
 ```sql
 -- Latest 10 calculations
@@ -264,6 +301,26 @@ FROM calculations;
 SELECT id, roof_area, roof_material, annual_harvest_l
 FROM calculations
 ORDER BY roof_area DESC;
+
+-- Calculations with the owner's name/email (JOIN users + calculations)
+SELECT u.name, u.email, c.id, c.recommended_tank_l,
+       c.demand_coverage_pct, c.created_at
+FROM calculations c
+JOIN users u ON u.id = c.user_id
+ORDER BY c.created_at DESC;
+
+-- How many calculations has each user saved? (LEFT JOIN keeps new users)
+SELECT u.name, u.email, COUNT(c.id) AS saved_calculations
+FROM users u
+LEFT JOIN calculations c ON c.user_id = u.id
+GROUP BY u.id, u.name, u.email
+ORDER BY saved_calculations DESC;
+
+-- Who is currently logged in? (sessions not yet expired)
+SELECT u.name, u.email, s.created_at AS logged_in_at, s.expires_at
+FROM sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.expires_at > NOW();
 ```
 
 The server code that runs INSERT/SELECT is
@@ -282,9 +339,9 @@ runs as one serverless function (`api/index.js` exports the Express app;
 4. Set **Root Directory** to `rtrwh-mern-app`. Vercel reads `vercel.json`
    for the install/build commands and output folder — no other settings
    are needed.
-5. Optional: in **Environment Variables**, add `MYSQL_URL` (and
-   `MYSQL_SSL=true` for TiDB/Aiven) if you want saved history — see
-   section 6.
+5. In **Environment Variables**, add `MYSQL_URL` (and
+   `MYSQL_SSL=true` for TiDB/Aiven) — login and history need it, see
+   section 6. No other auth variable is required.
 6. Deploy. Your app gets a public URL like
    `https://rtrwh-mern-app.vercel.app`.
 
@@ -307,9 +364,8 @@ and the built React client, so there is no separate frontend hosting.
    - **Start Command:** `npm start`
    - **Instance Type:** Free
 5. In **Environment**, add `MYSQL_URL` with your cloud MySQL connection
-   string, plus `MYSQL_SSL=true` for TiDB/Aiven (optional — without it,
-   history saving is skipped). Render sets `PORT` automatically; do not
-   hard-code it.
+   string, plus `MYSQL_SSL=true` for TiDB/Aiven (login/history need it).
+   Render sets `PORT` automatically; do not hard-code it.
 7. Deploy. Your app gets a public URL like
    `https://rtrwh-mern-app.onrender.com`.
 
@@ -364,7 +420,9 @@ while the ML models train. After that it is fast.
 > trained on 3,000 synthetic scenarios estimates harvest and tank size
 > quickly — in the paper it reached R² 0.9958 for harvest and 0.8425 for
 > tank size on held-out data — while the simulator remains the reference
-> answer. Calculations are saved in a MySQL table for history. For the
+> answer. Users register and log in with a scrypt-hashed password and a
+MySQL-backed session cookie, and each calculation is saved in MySQL under
+that user's id, so everyone sees only their own history. For the
 > Coimbatore example house, the system estimates 68,952 litres harvested, a
 > 5,500-litre tank, and about 70 percent demand coverage. Future work is
 > live PIN-code based rainfall, groundwater and soil data."

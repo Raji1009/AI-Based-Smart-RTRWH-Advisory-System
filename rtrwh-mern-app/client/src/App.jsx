@@ -6,9 +6,14 @@
  *   React form -> POST /api/predict (api.js) -> Express server
  *   -> simulator + Random Forest (+ MySQL save) -> JSON back -> React
  *   re-renders the result cards, monthly table and ML comparison.
+ *
+ * Login gate: on load we ask GET /api/auth/me. Nobody logged in -> show
+ * AuthPage. Logged in -> show the app, with your name + Logout in the
+ * header, and history shows only your own saved calculations.
  */
 import { useEffect, useState } from "react";
-import { fetchHistory, fetchModelInfo, predict } from "./api.js";
+import { fetchHistory, fetchMe, fetchModelInfo, logout, predict } from "./api.js";
+import AuthPage from "./components/AuthPage.jsx";
 import HistoryList from "./components/HistoryList.jsx";
 import InputForm from "./components/InputForm.jsx";
 import MlComparison from "./components/MlComparison.jsx";
@@ -29,6 +34,8 @@ const DEFAULT_INPUTS = {
 };
 
 export default function App() {
+  // undefined = still checking login, null = logged out, object = logged in.
+  const [user, setUser] = useState(undefined);
   const [inputs, setInputs] = useState(DEFAULT_INPUTS);
   const [result, setResult] = useState(null);
   const [errors, setErrors] = useState({});
@@ -37,12 +44,33 @@ export default function App() {
   const [historyNote, setHistoryNote] = useState("");
   const [modelInfo, setModelInfo] = useState(null);
 
-  // On first load: fetch saved history and the ML metrics. (Model-info also
-  // warms up ML training on the server, so the first Calculate is faster.)
+  // On first load: who is logged in? (The session cookie answers this.)
   useEffect(() => {
+    fetchMe()
+      .then((data) => setUser(data.user))
+      .catch(() => setUser(null));
+  }, []);
+
+  // Once logged in: fetch your saved history and the ML metrics.
+  // (Model-info also warms up ML training on the server, so the first
+  // Calculate is faster.)
+  useEffect(() => {
+    if (!user) return;
     loadHistory();
     fetchModelInfo().then(setModelInfo).catch(() => setModelInfo(null));
-  }, []);
+  }, [user]);
+
+  async function handleLogout() {
+    try {
+      await logout();
+    } catch {
+      // Even if the request fails, show the login page again.
+    }
+    setUser(null);
+    setResult(null);
+    setHistory([]);
+    setHistoryNote("");
+  }
 
   async function loadHistory() {
     try {
@@ -78,7 +106,9 @@ export default function App() {
       setResult(data);
       loadHistory(); // refresh the saved-calculations list
     } catch (err) {
-      if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+      if (err.status === 401) {
+        setUser(null); // session expired — back to the login page
+      } else if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
         setErrors(err.fieldErrors);
       } else {
         setErrors({ body: "Could not reach the server. Is it running on port 5000?" });
@@ -88,10 +118,34 @@ export default function App() {
     }
   }
 
+  if (user === undefined) {
+    return (
+      <main className="page">
+        <p className="muted">Loading…</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage onAuthenticated={setUser} />;
+  }
+
   return (
     <main className="page">
       <header>
-        <h1>🌧️ Rainwater Harvesting Advisory System</h1>
+        <div className="header-row">
+          <h1>🌧️ Rainwater Harvesting Advisory System</h1>
+          <div className="user-box">
+            <span>
+              <strong>{user.name}</strong>
+              <br />
+              <span className="muted">{user.email}</span>
+            </span>
+            <button type="button" className="logout-button" onClick={handleLogout}>
+              Logout
+            </button>
+          </div>
+        </div>
         <p className="muted">
           How much rainwater can your roof collect, what tank size do you need,
           and is your site suitable for a groundwater recharge pit?
@@ -132,7 +186,7 @@ export default function App() {
       <HistoryList history={history} note={historyNote} />
 
       <footer className="muted">
-        Stack: MySQL (history) · Express (API) · React (this page) ·
+        Stack: MySQL (accounts + history) · Express (API) · React (this page) ·
         Node.js (server). Simulator is the reference; ML is an estimate
         trained on synthetic data.
       </footer>

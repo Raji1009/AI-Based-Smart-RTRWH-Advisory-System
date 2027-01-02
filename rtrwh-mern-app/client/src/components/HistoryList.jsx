@@ -1,7 +1,6 @@
 /**
- * HistoryList.jsx — recent calculations saved in MySQL.
- * Without a database the API returns an empty list plus an explanatory
- * note, and this component simply shows that note.
+ * HistoryList.jsx — the logged-in user's recent calculations from MySQL.
+ * The API filters by user_id, so you only ever see your own history.
  */
 
 const fmt = (n) => Math.round(n).toLocaleString("en-IN");
@@ -9,7 +8,7 @@ const fmt = (n) => Math.round(n).toLocaleString("en-IN");
 export default function HistoryList({ history, note }) {
   return (
     <section className="card">
-      <h2>Saved calculations</h2>
+      <h2>Your saved calculations</h2>
       {history.length === 0 ? (
         <p className="muted">{note || "No saved calculations yet. Press Calculate to add one."}</p>
       ) : (
