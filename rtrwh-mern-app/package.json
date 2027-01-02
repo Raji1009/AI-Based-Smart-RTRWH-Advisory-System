@@ -1,0 +1,22 @@
+{
+  "description": "AI-Based Smart Advisory System for Rooftop Rainwater Harvesting (MERN stack)",
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "rtrwh-mern-app",
+  "private": true,
+  "scripts": {
+    "build": "npm run build -w client",
+    "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
+    "start": "npm run start -w server",
+    "test": "npm run test -w server"
+  },
+  "version": "1.0.0",
+  "workspaces": [
+    "client",
+    "server"
+  ]
+}
