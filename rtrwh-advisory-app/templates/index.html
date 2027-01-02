@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rooftop Rainwater Harvesting Advisory</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>🌧️ Rooftop Rainwater Harvesting Advisory</h1>
+    <p class="subtitle">AI-Based Smart Advisory System — how much rainwater can your
+      roof collect, what tank size do you need, and is a recharge pit worth considering?</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Your house details</h2>
+      <p class="note">{{ pin_note }}</p>
+      <form id="predict-form">
+        <div class="grid">
+          <label>PIN code (optional, label only)
+            <input name="pin_code" inputmode="numeric" maxlength="6" placeholder="e.g. 641001">
+          </label>
+          <label>Roof area (m²)
+            <input name="roof_area" type="number" step="any" min="0" value="120" required>
+          </label>
+          <label>Roof material
+            <select name="roof_material">
+              {% for material in roof_materials %}
+              <option value="{{ material }}" {% if material == 'RCC' %}selected{% endif %}>{{ material }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Occupants (people)
+            <input name="occupants" type="number" step="1" min="1" value="4" required>
+          </label>
+          <label>Garden area (m²)
+            <input name="garden_area" type="number" step="any" min="0" value="30" required>
+          </label>
+          <label>Annual rainfall (mm/year)
+            <input name="annual_rainfall" type="number" step="any" min="0" value="700" required>
+          </label>
+          <label>Soil class
+            <select name="soil_class">
+              {% for soil in soil_classes %}
+              <option value="{{ soil }}" {% if soil == 'Loam' %}selected{% endif %}>{{ soil }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Groundwater depth (m)
+            <input name="gw_depth" type="number" step="any" min="0" value="4.5" required>
+          </label>
+          <label>Ground slope (%)
+            <input name="ground_slope" type="number" step="any" min="0" value="2" required>
+          </label>
+        </div>
+        <button type="submit" id="submit-btn">Calculate my rainwater plan</button>
+        <p class="note">The form starts with the paper's hypothetical Coimbatore-like
+          example house. Change the values to your own house.</p>
+      </form>
+      <div id="form-errors" class="errors" hidden></div>
+    </section>
+
+    <section id="results" hidden>
+      <div id="warnings" class="warnings" hidden></div>
+
+      <div class="cards">
+        <div class="stat"><span class="stat-label">Annual harvest</span>
+          <span class="stat-value" id="stat-harvest">–</span>
+          <span class="stat-sub">litres/year from your roof</span></div>
+        <div class="stat"><span class="stat-label">Recommended tank</span>
+          <span class="stat-value" id="stat-tank">–</span>
+          <span class="stat-sub">smallest tank giving ≥90% of a 20,000 L tank's supply</span></div>
+        <div class="stat"><span class="stat-label">Demand coverage</span>
+          <span class="stat-value" id="stat-coverage">–</span>
+          <span class="stat-sub" id="stat-coverage-sub">of non-potable demand met</span></div>
+        <div class="stat"><span class="stat-label">Annual overflow</span>
+          <span class="stat-value" id="stat-overflow">–</span>
+          <span class="stat-sub">litres/year that do not fit in the tank</span></div>
+      </div>
+
+      <section class="card">
+        <h2>Recharge pit screening</h2>
+        <p id="pit-summary"></p>
+        <ul id="pit-checks" class="checks"></ul>
+        <p class="note">Preliminary rule-based screening only — not a geotechnical
+          or hydrogeological assessment.</p>
+      </section>
+
+      <section class="card">
+        <h2>Month by month</h2>
+        <div class="table-wrap">
+          <table id="monthly-table">
+            <thead>
+              <tr><th>Month</th><th>Rain (mm)</th><th>Harvest (L)</th><th></th>
+                  <th>Demand (L)</th><th>Supplied (L)</th><th>Overflow (L)</th>
+                  <th>End storage (L)</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>ML estimate vs simulator</h2>
+        <p class="note" id="ml-note"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th></th><th>Simulator (reference)</th>
+                       <th>Random Forest estimate</th></tr></thead>
+            <tbody>
+              <tr><td>Annual harvest</td><td id="cmp-harvest-sim">–</td>
+                  <td id="cmp-harvest-ml">–</td></tr>
+              <tr><td>Tank size</td><td id="cmp-tank-sim">–</td>
+                  <td id="cmp-tank-ml">–</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section class="card">
+      <h2>How well do the ML models match the simulator?</h2>
+      <p class="note">Four regression models were trained on 2,400 synthetic
+        household scenarios and tested on 600 held-out scenarios. Higher R² and
+        lower MAE/RMSE are better. Random Forest performed best for both targets.
+        These are the corrected values from rerunning the pipeline code
+        (see <code>docs/CORRECTIONS.md</code>).</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Target</th><th>Model</th><th>R²</th>
+                     <th>MAE (L)</th><th>RMSE (L)</th></tr></thead>
+          <tbody>
+            {% for row in model_results %}
+            <tr{% if row.model == 'Random Forest' %} class="best"{% endif %}>
+              <td>{{ row.target }}</td><td>{{ row.model }}</td>
+              <td>{{ '%.4f'|format(row.r2) }}</td>
+              <td>{{ '{:,.2f}'.format(row.mae_l) }}</td>
+              <td>{{ '{:,.2f}'.format(row.rmse_l) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">{{ rf_cross_validation }}</p>
+    </section>
+
+    <section class="card disclaimer">
+      <h2>Please read</h2>
+      <p>{{ disclaimer }}</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Monthly water-balance simulator + Random Forest surrogate trained on
+       3,000 synthetic scenarios (seed 42).</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
