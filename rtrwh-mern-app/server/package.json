@@ -3,9 +3,9 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
-    "mongoose": "^8.9.5"
+    "mysql2": "^3.27.0"
   },
-  "description": "Express + MongoDB API for the rainwater harvesting advisory app",
+  "description": "Express + MySQL API for the rainwater harvesting advisory app",
   "main": "src/index.js",
   "name": "server",
   "private": true,

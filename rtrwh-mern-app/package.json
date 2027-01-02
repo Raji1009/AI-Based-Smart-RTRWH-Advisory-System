@@ -1,5 +1,5 @@
 {
-  "description": "AI-Based Smart Advisory System for Rooftop Rainwater Harvesting (MERN stack)",
+  "description": "AI-Based Smart Advisory System for Rooftop Rainwater Harvesting (React + Express + Node + MySQL)",
   "devDependencies": {
     "concurrently": "^9.1.0"
   },

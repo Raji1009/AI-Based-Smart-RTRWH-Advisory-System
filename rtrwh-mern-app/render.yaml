@@ -1,4 +1,4 @@
-# Render Blueprint for deploying this MERN app as ONE free Node web service.
+# Render Blueprint for deploying this app as ONE free Node web service.
 # In the Render dashboard set the service Root Directory to this folder
 # (rtrwh-mern-app) if this code lives inside a bigger repository.
 services:
@@ -9,7 +9,9 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     envVars:
-      # Add MONGODB_URI in the Render dashboard (Environment tab).
+      # Add MYSQL_URL in the Render dashboard (Environment tab).
       # The app also works without it — history saving is then skipped.
-      - key: MONGODB_URI
+      - key: MYSQL_URL
+        sync: false
+      - key: MYSQL_SSL
         sync: false

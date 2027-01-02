@@ -4,7 +4,7 @@
  *
  * Flow when you press Calculate:
  *   React form -> POST /api/predict (api.js) -> Express server
- *   -> simulator + Random Forest (+ MongoDB save) -> JSON back -> React
+ *   -> simulator + Random Forest (+ MySQL save) -> JSON back -> React
  *   re-renders the result cards, monthly table and ML comparison.
  */
 import { useEffect, useState } from "react";
@@ -132,7 +132,7 @@ export default function App() {
       <HistoryList history={history} note={historyNote} />
 
       <footer className="muted">
-        MERN stack: MongoDB (history) · Express (API) · React (this page) ·
+        Stack: MySQL (history) · Express (API) · React (this page) ·
         Node.js (server). Simulator is the reference; ML is an estimate
         trained on synthetic data.
       </footer>

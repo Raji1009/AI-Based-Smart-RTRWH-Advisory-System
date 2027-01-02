@@ -1,5 +1,5 @@
 /**
- * HistoryList.jsx — recent calculations saved in MongoDB.
+ * HistoryList.jsx — recent calculations saved in MySQL.
  * Without a database the API returns an empty list plus an explanatory
  * note, and this component simply shows that note.
  */
@@ -15,7 +15,7 @@ export default function HistoryList({ history, note }) {
       ) : (
         <ul className="history">
           {history.map((item) => (
-            <li key={item._id}>
+            <li key={item.id}>
               <strong>{fmt(item.simulator.recommended_tank_l)} L tank</strong>
               {" · "}{fmt(item.simulator.annual_harvest_l)} L harvest
               {" · "}{item.simulator.demand_coverage_pct}% coverage

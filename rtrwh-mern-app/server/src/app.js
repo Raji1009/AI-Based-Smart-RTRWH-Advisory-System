@@ -1,11 +1,11 @@
 /**
- * index.js — the Express server (the "E" and "N" of MERN live here).
+ * index.js — the Express server (the Express + Node backend lives here).
  *
  * Routes:
- *   GET  /api/health      -> is the server alive? is MongoDB connected?
+ *   GET  /api/health      -> is the server alive? is MySQL connected?
  *   GET  /api/model-info  -> honest ML metrics (JS model vs Python paper)
  *   POST /api/predict     -> simulator + ML result for one household;
- *                            saves to MongoDB when connected
+ *                            saves to MySQL when connected
  *   GET  /api/history     -> recent saved calculations (or [] without a DB)
  *
  * On Render this same server also serves the built React app from
@@ -23,11 +23,11 @@ import dotenv from "dotenv";
 import express from "express";
 import { connectDb, isDbConnected } from "./db.js";
 import { getModels, modelInfo, predictMlEstimates } from "./mlModel.js";
-import { Calculation } from "./models/Calculation.js";
+import { listCalculations, saveCalculation } from "./calculationsRepository.js";
 import { simulate, trainingRangeWarnings } from "./simulator.js";
 import { validatePayload } from "./validation.js";
 
-// Load environment variables from the project-root .env (PORT, MONGODB_URI).
+// Load environment variables from the project-root .env (PORT, MYSQL_URL).
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 dotenv.config({ path: join(rootDir, ".env") });
 dotenv.config(); // also allow a server/.env if someone prefers it there
@@ -36,7 +36,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Connect to MongoDB once, lazily. On Vercel each serverless instance runs
+// Connect to MySQL once, lazily. On Vercel each serverless instance runs
 // this on its first API request; locally index.js also triggers it at boot.
 let dbPromise = null;
 export function ensureDb() {
@@ -76,12 +76,12 @@ app.post("/api/predict", async (req, res) => {
   const simulator = simulate(values);
   const mlEstimates = predictMlEstimates(values);
 
-  // Save to MongoDB when connected. A save failure must NEVER fail the
+  // Save to MySQL when connected. A save failure must NEVER fail the
   // prediction itself — the user still gets their result.
   let saved = false;
   if (isDbConnected()) {
     try {
-      await Calculation.create({
+      await saveCalculation({
         inputs: values,
         simulator,
         ml_estimates: mlEstimates,
@@ -107,14 +107,11 @@ app.get("/api/history", async (req, res) => {
   if (!isDbConnected()) {
     return res.json({
       history: [],
-      note: "No database connected (MONGODB_URI is not set), so calculation history is not being saved.",
+      note: "No database connected (MYSQL_URL is not set), so calculation history is not being saved.",
     });
   }
   try {
-    const history = await Calculation.find()
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .lean();
+    const history = await listCalculations(20);
     return res.json({ history });
   } catch (err) {
     console.error("Could not read history:", err.message);

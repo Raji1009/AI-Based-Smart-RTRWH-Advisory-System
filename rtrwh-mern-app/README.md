@@ -1,4 +1,4 @@
-# 🌧️ Rainwater Harvesting Advisory System — MERN version
+# 🌧️ Rainwater Harvesting Advisory System — React + Express + Node + MySQL
 
 **AI-Based Smart Advisory System for Rooftop Rainwater Harvesting:
 Site-Specific Feasibility Assessment and Structure Recommendation**
@@ -20,16 +20,20 @@ The form starts with the paper's hypothetical Coimbatore-like example house
 
 ---
 
-## 1. What "MERN" means in this app
+## 1. The stack in this app
 
-MERN is four JavaScript technologies working together:
+This app started as MERN (MongoDB · Express · React · Node), then the
+database was switched to **MySQL** because SQL is easier to learn and query
+for this project. So it is no longer strictly "MERN" — the **M** is now
+MySQL instead of MongoDB. (The folder keeps its old name
+`rtrwh-mern-app` so links and deployment settings do not break.)
 
-| Letter | Technology | Its job in THIS app |
-|---|---|---|
-| **M** | **MongoDB** | Database. Saves every calculation so you can see history. Optional — the app works without it. |
-| **E** | **Express** | Backend web framework. Receives requests from React, runs the simulator + ML model, returns JSON. |
-| **R** | **React** | Frontend. The form, result cards, monthly table and history you see in the browser. |
-| **N** | **Node.js** | Runs JavaScript on the server (Express, simulator, ML training all run in Node). |
+| Technology | Its job in THIS app |
+|---|---|
+| **MySQL** | Relational database. Saves every calculation in a `calculations` table so you can see history and run SQL queries on it. Optional — the app works without it. |
+| **Express** | Backend web framework. Receives requests from React, runs the simulator + ML model, returns JSON. |
+| **React** | Frontend. The form, result cards, monthly table and history you see in the browser. |
+| **Node.js** | Runs JavaScript on the server (Express, simulator, ML training all run in Node). The `mysql2` package talks to MySQL. |
 
 Everything is JavaScript — even the Random Forest is trained in Node
 (`server/src/randomForest.js`), so there is **no Python needed** to run or
@@ -46,7 +50,7 @@ POST /api/predict  ──JSON──►  Express server (server/src/index.js)
                                   ├─ validation.js   checks inputs, friendly errors
                                   ├─ simulator.js    monthly water-balance physics
                                   ├─ mlModel.js      Random Forest estimates
-                                  └─ MongoDB         saves the calculation (if connected)
+                                  └─ MySQL           saves the calculation (if connected)
                                   │
     ◄──────────── JSON result ────┘
 React re-renders: result cards, recharge-pit reasons,
@@ -61,7 +65,7 @@ metrics), `GET /api/history` (recent saved calculations).
 ```text
 rtrwh-mern-app/
 ├── package.json          Root scripts: dev / build / start / test (npm workspaces)
-├── .env.example          Copy to .env — PORT and MONGODB_URI live there
+├── .env.example          Copy to .env — PORT and MYSQL_URL live there
 ├── Procfile, render.yaml Deployment config for Render (free tier)
 ├── client/               ── React frontend (built with Vite) ──
 │   ├── index.html        The single page React mounts into
@@ -76,7 +80,7 @@ rtrwh-mern-app/
 │           ├── ResultCards.jsx   Harvest/tank/coverage/overflow + pit reasons
 │           ├── MonthlyTable.jsx  Month-by-month table with CSS bars
 │           ├── MlComparison.jsx  ML estimate vs simulator + metrics note
-│           └── HistoryList.jsx   Saved calculations from MongoDB
+│           └── HistoryList.jsx   Saved calculations from MySQL
 └── server/               ── Express backend ──
     ├── data/
     │   └── rtrwh_synthetic_dataset.csv   3,000 synthetic scenarios (ML training)
@@ -86,8 +90,10 @@ rtrwh-mern-app/
     │   ├── validation.js   Input checking with per-field error messages
     │   ├── randomForest.js Random Forest implementation (100 trees, seeded)
     │   ├── mlModel.js      Trains forests on the dataset, honest holdout metrics
-    │   ├── db.js           Optional MongoDB connection (only if MONGODB_URI set)
-    │   └── models/Calculation.js   Mongoose schema for a saved calculation
+    │   ├── db.js           Optional MySQL pool (only if MYSQL_URL set)
+    │   └── calculationsRepository.js   INSERT/SELECT for saved calculations
+    ├── sql/
+    │   └── schema.sql      The calculations table definition (learn SQL here)
     └── tests/
         └── simulator.test.js   Unit tests (Coimbatore exact values, TC-SIM-04, pit rules)
 ```
@@ -135,7 +141,7 @@ Notes:
 - The **first calculation takes a few seconds** because the Random Forest
   models train on first use (from the CSV dataset) and are then cached in
   memory. The server also warms them up at startup.
-- MongoDB is **not required** to run locally. Without it, everything works
+- MySQL is **not required** to run locally. Without it, everything works
   except history saving, and the History section explains that.
 
 ## 5. How to use the application
@@ -168,25 +174,101 @@ Notes:
 4. Try this experiment: set occupants to 1, then to 8, and watch the tank
    size and coverage change. Then set soil to Clay and see the pit fail.
 
-## 6. Connect MongoDB Atlas (optional, for history)
+## 6. Connect MySQL (optional, for history)
 
-1. Create a free account at <https://www.mongodb.com/cloud/atlas> and create
-   a free **M0 cluster**.
-2. In **Database Access**, create a database user with a password.
-3. In **Network Access**, allow your IP address (for learning you may allow
-   `0.0.0.0/0`, but restrict it later).
-4. Click **Connect → Drivers**, copy the connection string. It looks like:
-   `mongodb+srv://username:password@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority`
-   Replace `username`/`password`, and add a database name before the `?`,
-   e.g. `...mongodb.net/rtrwh?retryWrites=true&w=majority`.
-5. In this project folder, copy `.env.example` to a new file named `.env`
-   and paste your string as `MONGODB_URI=...`.
-6. Restart the server (`npm run dev`). You should see
-   "Connected to MongoDB." Calculations now save and appear in History.
+History saving needs a MySQL database and one environment variable,
+`MYSQL_URL`, in this format:
 
-⚠️ **Never commit `.env` to GitHub** — it contains your database password.
-It is already listed in `.gitignore`. Only `.env.example` (no real values)
-belongs in the repo.
+```text
+mysql://username:password@host:3306/database_name
+```
+
+When the server connects it automatically runs
+`CREATE TABLE IF NOT EXISTS calculations (...)` (see `server/sql/schema.sql`),
+so an empty database is enough — you never create the table by hand.
+
+⚠️ **Never commit `.env` to GitHub and never share your connection string
+in chat** — it contains your database password. It is already listed in
+`.gitignore`. Only `.env.example` (no real values) belongs in the repo.
+
+### Option A — free cloud MySQL (needed for the Vercel deployment)
+
+Vercel cannot run a MySQL server itself, so the deployed app needs a cloud
+MySQL. Two free options:
+
+- **TiDB Cloud Serverless** (<https://tidbcloud.com>) — MySQL-compatible,
+  generous free tier. Create a free Serverless cluster, then
+  **Connect** → copy the connection string. It looks like
+  `mysql://<user>.<cluster>:<password>@gateway01.<region>.prod.aws.tidbcloud.com:4000/<database>?ssl-mode=VERIFY_IDENTITY`.
+  TiDB requires TLS: also set `MYSQL_SSL=true`.
+- **Aiven for MySQL** (<https://aiven.io>) — free tier when available.
+  Create a MySQL service, copy its **Service URI**. Aiven also requires
+  TLS: set `MYSQL_SSL=true`.
+
+Then, in **Vercel → your project → Settings → Environment Variables**, add:
+
+- `MYSQL_URL` = your connection string
+- `MYSQL_SSL` = `true` (for TiDB/Aiven)
+
+Redeploy (Deployments → ⋯ → Redeploy). Open
+`https://<your-app>.vercel.app/api/health` — it should say
+`"database_connected": true`. Press Calculate and the result will appear
+in Saved calculations.
+
+### Option B — MySQL on your own laptop (for learning)
+
+1. Install MySQL 8 (or MariaDB) and start it.
+2. Open the MySQL CLI as root and create a database + a user for the app:
+
+```sql
+CREATE DATABASE rtrwh;
+CREATE USER 'rtrwh_user'@'localhost' IDENTIFIED BY 'choose_a_password';
+GRANT ALL PRIVILEGES ON rtrwh.* TO 'rtrwh_user'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+3. Copy `.env.example` to `.env` and set:
+
+```text
+MYSQL_URL=mysql://rtrwh_user:choose_a_password@localhost:3306/rtrwh
+```
+
+4. Restart the server (`npm run dev`). You should see
+   "Connected to MySQL." Calculations now save and appear in History.
+
+### The schema — and SQL you can practise
+
+One row per calculation. Important fields are real columns; the full
+inputs/simulator/ML objects are also stored as JSON columns. Full DDL:
+`server/sql/schema.sql`. Try these in MySQL Workbench or the CLI:
+
+```sql
+-- Latest 10 calculations
+SELECT id, pin_code, roof_area, recommended_tank_l, demand_coverage_pct, created_at
+FROM calculations
+ORDER BY created_at DESC
+LIMIT 10;
+
+-- Only houses where the recharge pit passed
+SELECT id, soil_class, gw_depth, annual_overflow_l
+FROM calculations
+WHERE recharge_pit_recommended = 1;
+
+-- Average tank size and coverage across all saved houses
+SELECT COUNT(*) AS houses,
+       AVG(recommended_tank_l) AS avg_tank_l,
+       AVG(demand_coverage_pct) AS avg_coverage_pct
+FROM calculations;
+
+-- Biggest roofs first
+SELECT id, roof_area, roof_material, annual_harvest_l
+FROM calculations
+ORDER BY roof_area DESC;
+```
+
+The server code that runs INSERT/SELECT is
+`server/src/calculationsRepository.js` — notice the `?` placeholders
+(parameterized queries). That is the safe way to put values into SQL.
 
 ## 7. Deploy on Vercel (free tier)
 
@@ -200,9 +282,9 @@ runs as one serverless function (`api/index.js` exports the Express app;
 4. Set **Root Directory** to `rtrwh-mern-app`. Vercel reads `vercel.json`
    for the install/build commands and output folder — no other settings
    are needed.
-5. Optional: in **Environment Variables**, add `MONGODB_URI` (Atlas
-   connection string) if you want saved history, and allow `0.0.0.0/0` in
-   Atlas **Network Access**.
+5. Optional: in **Environment Variables**, add `MYSQL_URL` (and
+   `MYSQL_SSL=true` for TiDB/Aiven) if you want saved history — see
+   section 6.
 6. Deploy. Your app gets a public URL like
    `https://rtrwh-mern-app.vercel.app`.
 
@@ -224,12 +306,10 @@ and the built React client, so there is no separate frontend hosting.
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Instance Type:** Free
-5. In **Environment**, add `MONGODB_URI` with your Atlas connection string
-   (optional — without it, history saving is skipped). Render sets `PORT`
-   automatically; do not hard-code it.
-6. If you use MongoDB Atlas, add `0.0.0.0/0` in Atlas **Network Access**
-   (Render free services do not have a fixed IP), or history saving will
-   fail silently while predictions keep working.
+5. In **Environment**, add `MYSQL_URL` with your cloud MySQL connection
+   string, plus `MYSQL_SSL=true` for TiDB/Aiven (optional — without it,
+   history saving is skipped). Render sets `PORT` automatically; do not
+   hard-code it.
 7. Deploy. Your app gets a public URL like
    `https://rtrwh-mern-app.onrender.com`.
 
@@ -271,7 +351,7 @@ while the ML models train. After that it is fast.
 ## 10. One-minute viva explanation
 
 > "My project is an AI-based smart advisory system for rooftop rainwater
-> harvesting, built as a MERN web application. The user enters roof area and
+> harvesting, built as a React, Express, Node and MySQL web application. The user enters roof area and
 > material, occupants, garden area, annual rainfall, soil, groundwater depth
 > and slope in the React frontend. The Express backend runs a monthly
 > water-balance simulator: each month, harvest equals rainfall minus a 2 mm
@@ -284,7 +364,7 @@ while the ML models train. After that it is fast.
 > trained on 3,000 synthetic scenarios estimates harvest and tank size
 > quickly — in the paper it reached R² 0.9958 for harvest and 0.8425 for
 > tank size on held-out data — while the simulator remains the reference
-> answer. Calculations are saved in MongoDB for history. For the
+> answer. Calculations are saved in a MySQL table for history. For the
 > Coimbatore example house, the system estimates 68,952 litres harvested, a
 > 5,500-litre tank, and about 70 percent demand coverage. Future work is
 > live PIN-code based rainfall, groundwater and soil data."
